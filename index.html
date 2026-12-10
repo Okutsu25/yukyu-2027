@@ -28,7 +28,7 @@ button{font:inherit;cursor:pointer}.btn{border:1px solid #cbd5cd;background:whit
 <div class="stats" id="typeSummary"></div>
 <div class="stats" style="margin-top:8px;grid-template-columns:1fr"><div class="stat"><small>計画後の有給残日数</small><strong id="remaining">未設定</strong></div></div>
 <p class="muted">有給休暇は平日のみ残日数から差し引きます（土日祝日は差し引きません）。</p></section>
-<section class="panel"><strong>登録する予定の種類</strong><p class="muted">種類を選んでから日付をタップしてください。登録済みの日付の種類も変更できます。</p>
+<section class="panel"><strong>登録する予定の種類</strong><p class="muted">種類を選んでから日付をタップしてください。同じ日付に複数の種類を登録できます。選択中の種類をもう一度タップすると解除できます。</p>
 <div class="typebar" id="typebar"></div>
 <div class="divider" style="height:1px;background:#e5ebe6;margin:14px 0"></div>
 <strong>予定の種類を管理</strong>
@@ -41,135 +41,46 @@ button{font:inherit;cursor:pointer}.btn{border:1px solid #cbd5cd;background:whit
 <section class="panel"><strong>バックアップ・復元</strong><p class="muted">予定はこのiPadのブラウザ内に保存されます。定期的にバックアップしてください。</p><div class="row"><button class="btn" id="backup">バックアップを書き出す</button><button class="btn" id="restore">バックアップを復元</button><input id="file" type="file" accept=".json,application/json" hidden></div><p id="status" class="status">このiPad内に自動保存します。</p></section>
 <p class="muted">出勤・出張・旅行は土日祝日にも登録できます。有給休暇は平日のみ残日数から差し引きます。予定データは外部送信しません。</p>
 <script>
-
 (()=>{
 const KEY='leave-planner-2027-v3', OLD_KEYS=['leave-planner-2027-v2','leave-planner-2027-v1'];
 const holidays={'2027-01-01':'元日','2027-01-11':'成人の日','2027-02-11':'建国記念の日','2027-02-23':'天皇誕生日','2027-03-21':'春分の日','2027-03-22':'振替休日'};
-const defaults={
- leave:{label:'有給休暇',bg:'#16834a',locked:true},
- work:{label:'出勤',bg:'#2879b8'},
- business:{label:'出張',bg:'#d97706'},
- travel:{label:'旅行',bg:'#8056b3'}
-};
+const defaults={leave:{label:'有給休暇',bg:'#16834a',locked:true},work:{label:'出勤',bg:'#2879b8'},business:{label:'出張',bg:'#d97706'},travel:{label:'旅行',bg:'#8056b3'}};
 let data={events:{},balance:'',notes:'',types:{...defaults}},active='leave';
 const $=id=>document.getElementById(id);
 const ds=(m,d)=>`2027-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
 const dow=d=>new Date(d+'T12:00:00').getDay();
 const fmt=d=>{let [y,m,day]=d.split('-');return `${y}/${m}/${day}（${'日月火水木金土'[dow(d)]}）`};
+const dayTypes=v=>Array.isArray(v)?v:(v?[v]:[]);
+function normalizeEvents(events){const out={};for(const [d,v] of Object.entries(events||{})){const arr=[...new Set(dayTypes(v))].filter(k=>data.types[k]);if(arr.length)out[d]=arr;}return out;}
 function save(){try{localStorage.setItem(KEY,JSON.stringify(data));$('status').textContent='保存しました（このiPad内）'}catch(e){$('status').textContent='保存できませんでした。バックアップしてください。'}}
 function setActive(key){active=key;renderTypeControls()}
 function renderTypeControls(){
  const bar=$('typebar');bar.replaceChildren();
- Object.entries(data.types).forEach(([key,t])=>{
-  const btn=document.createElement('button');btn.className='typebtn'+(active===key?' active':'');
-  btn.innerHTML='';const sw=document.createElement('span');sw.textContent='●';sw.style.color=t.bg;
-  const br=document.createElement('br');const label=document.createElement('span');label.textContent=t.label;
-  btn.append(sw,br,label);btn.dataset.type=key;btn.addEventListener('click',()=>setActive(key));bar.append(btn);
- });
- const clear=document.createElement('button');clear.className='typebtn'+(active==='clear'?' active':'');clear.textContent='消去';clear.addEventListener('click',()=>setActive('clear'));bar.append(clear);
+ Object.entries(data.types).forEach(([key,t])=>{const btn=document.createElement('button');btn.className='typebtn'+(active===key?' active':'');const sw=document.createElement('span');sw.textContent='●';sw.style.color=t.bg;const br=document.createElement('br');const label=document.createElement('span');label.textContent=t.label;btn.append(sw,br,label);btn.addEventListener('click',()=>setActive(key));bar.append(btn)});
+ const clear=document.createElement('button');clear.className='typebtn'+(active==='clear'?' active':'');clear.textContent='その日の全予定を消去';clear.addEventListener('click',()=>setActive('clear'));bar.append(clear);
  const manager=$('typeManager');manager.replaceChildren();
- Object.entries(data.types).forEach(([key,t])=>{
-  const row=document.createElement('div');row.className='listitem';
-  const left=document.createElement('span');left.className='row';
-  const dot=document.createElement('span');dot.textContent='●';dot.style.color=t.bg;
-  const name=document.createElement('strong');name.textContent=t.label;left.append(dot,name);
-  const controls=document.createElement('span');controls.className='row';
-  const edit=document.createElement('button');edit.className='btn';edit.textContent='編集';
-  edit.addEventListener('click',()=>{
-   const next=prompt('予定の種類の名前',t.label);if(next===null)return;
-   const label=next.trim();if(!label){alert('名前を入力してください');return}
-   const color=prompt('色を指定してください（例：#64748b）',t.bg);if(color===null)return;
-   if(!/^#[0-9a-fA-F]{6}$/.test(color)){alert('色は #RRGGBB 形式で入力してください');return}
-   t.label=label;t.bg=color.toLowerCase();save();render();
-  });
-  controls.append(edit);
-  if(!t.locked){
-   const del=document.createElement('button');del.className='btn';del.textContent='削除';
-   del.addEventListener('click',()=>{
-    const used=Object.values(data.events).filter(v=>v===key).length;
-    const msg=used?`${t.label}を削除しますか？ 登録済みの${used}件の予定も解除されます。`:`${t.label}を削除しますか？`;
-    if(!confirm(msg))return;
-    Object.keys(data.events).forEach(d=>{if(data.events[d]===key)delete data.events[d]});
-    delete data.types[key];if(active===key)active='leave';save();render();
-   });controls.append(del);
-  }else{const fixed=document.createElement('span');fixed.className='muted';fixed.textContent='必須';controls.append(fixed)}
-  row.append(left,controls);manager.append(row);
- });
+ Object.entries(data.types).forEach(([key,t])=>{const row=document.createElement('div');row.className='listitem';const left=document.createElement('span');left.className='row';const dot=document.createElement('span');dot.textContent='●';dot.style.color=t.bg;const name=document.createElement('strong');name.textContent=t.label;left.append(dot,name);const controls=document.createElement('span');controls.className='row';
+ const edit=document.createElement('button');edit.className='btn';edit.textContent='編集';edit.addEventListener('click',()=>{const next=prompt('予定の種類の名前',t.label);if(next===null)return;const label=next.trim();if(!label){alert('名前を入力してください');return}const color=prompt('色を指定してください（例：#64748b）',t.bg);if(color===null)return;if(!/^#[0-9a-fA-F]{6}$/.test(color)){alert('色は #RRGGBB 形式で入力してください');return}t.label=label;t.bg=color.toLowerCase();save();render()});controls.append(edit);
+ if(!t.locked){const del=document.createElement('button');del.className='btn';del.textContent='削除';del.addEventListener('click',()=>{let used=0;for(const v of Object.values(data.events))if(dayTypes(v).includes(key))used++;if(!confirm(used?`${t.label}を削除しますか？ 登録済みの${used}日分からも解除されます。`:`${t.label}を削除しますか？`))return;for(const d of Object.keys(data.events)){const arr=dayTypes(data.events[d]).filter(k=>k!==key);if(arr.length)data.events[d]=arr;else delete data.events[d]}delete data.types[key];if(active===key)active='leave';save();render()});controls.append(del)}else{const fixed=document.createElement('span');fixed.className='muted';fixed.textContent='必須';controls.append(fixed)}row.append(left,controls);manager.append(row)});
 }
 function render(){
  $('calendars').replaceChildren();
- for(let m=1;m<=3;m++){
-  const sec=document.createElement('section');sec.className='panel';
-  const title=document.createElement('div');title.className='month';title.textContent=`2027年 ${m}月`;sec.append(title);
-  const grid=document.createElement('div');grid.className='grid';
-  ['日','月','火','水','木','金','土'].forEach((w,i)=>{const el=document.createElement('div');el.className='wd';el.textContent=w;if(i===0)el.style.color='#c33';if(i===6)el.style.color='#2879b8';grid.append(el)});
-  const first=new Date(2027,m-1,1).getDay(),count=new Date(2027,m,0).getDate();
-  for(let i=0;i<first;i++)grid.append(document.createElement('div'));
-  for(let d=1;d<=count;d++){
-   const date=ds(m,d),w=dow(date),holiday=holidays[date],type=data.events[date],event=data.types[type];
-   const btn=document.createElement('button');btn.className='day'+(event?' selected':holiday?' holiday':w===0?' sun':w===6?' sat':'');
-   if(event)btn.style.background=event.bg;
-   const n=document.createElement('span');n.textContent=d;btn.append(n);
-   const mark=document.createElement('span');mark.className='mark';mark.textContent=event?event.label:(holiday?'祝日':w===0?'日曜':w===6?'土曜':'');btn.append(mark);
-   btn.addEventListener('click',()=>{if(active==='clear')delete data.events[date];else data.events[date]=active;save();render()});grid.append(btn);
-  }
-  sec.append(grid);$('calendars').append(sec);
- }
- const counts={};Object.keys(data.types).forEach(k=>counts[k]=0);
- Object.entries(data.events).forEach(([d,t])=>{if(counts[t]!==undefined)counts[t]++});
- const summary=$('typeSummary');summary.replaceChildren();
- Object.entries(data.types).forEach(([key,t])=>{
-  const card=document.createElement('div');card.className='stat';
-  const small=document.createElement('small');small.textContent=t.label;
-  const strong=document.createElement('strong');strong.textContent=(counts[key]||0)+'日';
-  card.append(small,strong);summary.append(card);
- });
- const deduct=Object.entries(data.events).filter(([d,t])=>t==='leave'&&dow(d)!==0&&dow(d)!==6&&!holidays[d]).length;
- $('remaining').textContent=data.balance===''?'未設定':(Number(data.balance)-deduct)+'日';
- $('balance').value=data.balance;$('notes').value=data.notes;
- const list=$('selectedList');list.replaceChildren();const entries=Object.entries(data.events).sort(([a],[b])=>a.localeCompare(b));
- if(!entries.length)list.textContent='まだ予定は登録されていません';
- else for(let m=1;m<=3;m++){
-  const group=entries.filter(([d])=>Number(d.slice(5,7))===m);if(!group.length)continue;
-  const wrap=document.createElement('div');wrap.style.marginBottom='10px';const h=document.createElement('strong');h.textContent=`${m}月（${group.length}件）`;wrap.append(h);
-  group.forEach(([d,t])=>{
-   const line=document.createElement('div');line.className='listitem';const left=document.createElement('span');left.textContent=fmt(d);
-   const right=document.createElement('span');right.className='row';const pill=document.createElement('span');pill.className='pill';
-   const type=data.types[t];pill.textContent=type?type.label:'削除済み';pill.style.background=type?type.bg:'#777';
-   const rm=document.createElement('button');rm.className='btn';rm.textContent='解除';rm.addEventListener('click',()=>{delete data.events[d];save();render()});
-   right.append(pill,rm);line.append(left,right);wrap.append(line);
-  });list.append(wrap);
- }
+ for(let m=1;m<=3;m++){const sec=document.createElement('section');sec.className='panel';const title=document.createElement('div');title.className='month';title.textContent=`2027年 ${m}月`;sec.append(title);const grid=document.createElement('div');grid.className='grid';
+ ['日','月','火','水','木','金','土'].forEach((w,i)=>{const el=document.createElement('div');el.className='wd';el.textContent=w;if(i===0)el.style.color='#c33';if(i===6)el.style.color='#2879b8';grid.append(el)});
+ const first=new Date(2027,m-1,1).getDay(),count=new Date(2027,m,0).getDate();for(let i=0;i<first;i++)grid.append(document.createElement('div'));
+ for(let d=1;d<=count;d++){const date=ds(m,d),w=dow(date),holiday=holidays[date],keys=dayTypes(data.events[date]),items=keys.map(k=>data.types[k]).filter(Boolean);const btn=document.createElement('button');btn.className='day'+(items.length?' selected':holiday?' holiday':w===0?' sun':w===6?' sat':'');if(items.length){btn.style.background=items[0].bg;btn.style.color='white'}const n=document.createElement('span');n.textContent=d;btn.append(n);const mark=document.createElement('span');mark.className='mark';mark.textContent=items.length?items.map(t=>t.label).join('・'):(holiday?'祝日':w===0?'日曜':w===6?'土曜':'');btn.append(mark);btn.title=items.map(t=>t.label).join(' / ');btn.addEventListener('click',()=>{let arr=dayTypes(data.events[date]);if(active==='clear'){delete data.events[date]}else{arr=arr.includes(active)?arr.filter(k=>k!==active):[...arr,active];if(arr.length)data.events[date]=arr;else delete data.events[date]}save();render()});grid.append(btn)}
+ sec.append(grid);$('calendars').append(sec)}
+ const counts={};Object.keys(data.types).forEach(k=>counts[k]=0);for(const v of Object.values(data.events))for(const k of dayTypes(v))if(counts[k]!==undefined)counts[k]++;
+ const summary=$('typeSummary');summary.replaceChildren();Object.entries(data.types).forEach(([key,t])=>{const card=document.createElement('div');card.className='stat';const small=document.createElement('small');small.textContent=t.label;const strong=document.createElement('strong');strong.textContent=(counts[key]||0)+'日';card.append(small,strong);summary.append(card)});
+ const deduct=Object.entries(data.events).filter(([d,v])=>dayTypes(v).includes('leave')&&dow(d)!==0&&dow(d)!==6&&!holidays[d]).length;$('remaining').textContent=data.balance===''?'未設定':(Number(data.balance)-deduct)+'日';$('balance').value=data.balance;$('notes').value=data.notes;
+ const list=$('selectedList');list.replaceChildren();const entries=Object.entries(data.events).sort(([a],[b])=>a.localeCompare(b));if(!entries.length)list.textContent='まだ予定は登録されていません';else for(let m=1;m<=3;m++){const group=entries.filter(([d])=>Number(d.slice(5,7))===m);if(!group.length)continue;const wrap=document.createElement('div');wrap.style.marginBottom='10px';const h=document.createElement('strong');h.textContent=`${m}月（${group.reduce((n,[d,v])=>n+dayTypes(v).length,0)}件）`;wrap.append(h);group.forEach(([d,v])=>{for(const key of dayTypes(v)){const line=document.createElement('div');line.className='listitem';const left=document.createElement('span');left.textContent=fmt(d);const right=document.createElement('span');right.className='row';const pill=document.createElement('span');pill.className='pill';const type=data.types[key];pill.textContent=type?type.label:'削除済み';pill.style.background=type?type.bg:'#777';const rm=document.createElement('button');rm.className='btn';rm.textContent='解除';rm.addEventListener('click',()=>{const arr=dayTypes(data.events[d]).filter(k=>k!==key);if(arr.length)data.events[d]=arr;else delete data.events[d];save();render()});right.append(pill,rm);line.append(left,right);wrap.append(line)}});list.append(wrap)}
  renderTypeControls();
 }
-$('addType').addEventListener('click',()=>{
- const name=$('newTypeName').value.trim(),color=$('newTypeColor').value;
- if(!name){alert('予定の種類の名前を入力してください');return}
- if(Object.values(data.types).some(t=>t.label===name)){alert('同じ名前の種類がすでにあります');return}
- const key='custom_'+Date.now().toString(36);
- data.types[key]={label:name,bg:color};$('newTypeName').value='';save();setActive(key);render();
-});
-$('balance').addEventListener('change',()=>{data.balance=$('balance').value;save();render()});
-$('notes').addEventListener('change',()=>{data.notes=$('notes').value;save()});
-$('clearAll').addEventListener('click',()=>{if(confirm('登録した予定をすべて解除しますか？')){data.events={};save();render()}});
-$('backup').addEventListener('click',()=>{const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='予定・有給休暇計画_2027_backup.json';a.click();URL.revokeObjectURL(url);$('status').textContent='バックアップを書き出しました'});
-$('restore').addEventListener('click',()=>$('file').click());
-$('file').addEventListener('change',async e=>{
- const f=e.target.files[0];if(!f)return;
- try{
-  const v=JSON.parse(await f.text());if(!v||!v.events||typeof v.events!=='object')throw Error();
-  const restoredTypes={...defaults,...(v.types||{})};const ev={};
-  for(const [d,t] of Object.entries(v.events)){if(!/^2027-0[1-3]-\d\d$/.test(d)||!restoredTypes[t])throw Error();ev[d]=t}
-  data={events:ev,balance:v.balance??'',notes:v.notes??'',types:restoredTypes};save();render();$('status').textContent='バックアップを復元しました';
- }catch(err){$('status').textContent='正しいバックアップファイルを選択してください'}
- e.target.value='';
-});
-try{
- let v=JSON.parse(localStorage.getItem(KEY)||'null');
- if(!v){for(const k of OLD_KEYS){v=JSON.parse(localStorage.getItem(k)||'null');if(v)break}}
- if(v){data={...data,...v,types:{...defaults,...(v.types||{})}}}
-}catch(e){}
-render();
-if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+$('addType').addEventListener('click',()=>{const name=$('newTypeName').value.trim(),color=$('newTypeColor').value;if(!name){alert('予定の種類の名前を入力してください');return}if(Object.values(data.types).some(t=>t.label===name)){alert('同じ名前の種類がすでにあります');return}const key='custom_'+Date.now().toString(36);data.types[key]={label:name,bg:color};$('newTypeName').value='';save();setActive(key);render()});
+$('balance').addEventListener('change',()=>{data.balance=$('balance').value;save();render()});$('notes').addEventListener('change',()=>{data.notes=$('notes').value;save()});$('clearAll').addEventListener('click',()=>{if(confirm('登録した予定をすべて解除しますか？')){data.events={};save();render()}});
+$('backup').addEventListener('click',()=>{const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download='予定・有給休暇計画_2027_backup.json';a.click();URL.revokeObjectURL(url);$('status').textContent='バックアップを書き出しました'});$('restore').addEventListener('click',()=>$('file').click());
+$('file').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;try{const v=JSON.parse(await f.text());if(!v||!v.events||typeof v.events!=='object')throw Error();const restoredTypes={...defaults,...(v.types||{})};data.types=restoredTypes;const ev={};for(const [d,raw] of Object.entries(v.events)){if(!/^2027-0[1-3]-\d\d$/.test(d))throw Error();const arr=[...new Set(dayTypes(raw))].filter(k=>restoredTypes[k]);if(arr.length)ev[d]=arr}data={events:ev,balance:v.balance??'',notes:v.notes??'',types:restoredTypes};save();render();$('status').textContent='バックアップを復元しました'}catch(err){$('status').textContent='正しいバックアップファイルを選択してください'}e.target.value=''});
+try{let v=JSON.parse(localStorage.getItem(KEY)||'null');if(!v){for(const k of OLD_KEYS){v=JSON.parse(localStorage.getItem(k)||'null');if(v)break}}if(v){data={...data,...v,types:{...defaults,...(v.types||{})}};data.events=normalizeEvents(v.events);localStorage.setItem(KEY,JSON.stringify(data))}}catch(e){}
+render();if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 })();
 </script></body></html>
